@@ -21,3 +21,9 @@ if ! pgrep -x "xfce-polkit" > /dev/null
 then
 /usr/lib/xfce-polkit/xfce-polkit &
 fi
+
+# Run fix-mice.bash whenever a new pointer/mouse is connected
+if ! pgrep -x "inputplug" > /dev/null
+then
+~/.cargo/bin/inputplug -c ~/bin/on-input-event.bash
+fi

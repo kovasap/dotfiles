@@ -124,6 +124,9 @@ rustup install nightly
 # See https://difftastic.wilfred.me.uk/introduction.html
 cargo install difftastic
 
+# for mouse fixes
+cargo install inputplug
+
 # Install latest neovim
 # https://github.com/neovim/neovim/wiki/Installing-Neovim#install-from-download
 # sudo apt install neovim neovim-runtime

@@ -1,5 +1,6 @@
 {
   "model": "Gemini 3.7 Flash (Medium)",
+  "notifications": true,
   "permissions": {
     "allow": [
       "command(find)",
@@ -20,12 +21,20 @@
       "command(jj show)",
       "command(git clone)",
       "command(rg)",
-      "command(sort)"
+      "command(sort)",
+      "command(sed 's/.*://')",
+      "command(file)",
+      "command(./zip_mod.sh)",
+      "command(clojure)"
     ]
   },
-  "notifications": true,
   "trustedWorkspaces": [
     "/home/kovas/yatg",
-    "/home/kovas/mod_learning_weapons"
+    "/home/kovas/mod_learning_weapons",
+    "/home/kovas",
+    "/home/kovas/mod_balanced_backgrounds",
+    "/home/kovas/lifestream",
+    "/home/kovas/Downloads/sand",
+    "/home/kovas/mod_reforged_universal_perks"
   ]
 }
