@@ -21,6 +21,7 @@ Power
 	IMG:/usr/share/icons/Adwaita/symbolic/actions/system-shutdown-symbolic.svg	Sleep		systemctl suspend
 	IMG:/usr/share/icons/Adwaita/symbolic/actions/system-shutdown-symbolic.svg	Shutdown		poweroff
 	IMG:/usr/share/icons/Adwaita/symbolic/actions/system-reboot-symbolic.svg	Reboot			reboot
+	IMG:/usr/share/icons/Adwaita/symbolic/actions/system-reboot-symbolic.svg	Reboot into Windows			~/bin/reboot-to-windows.bash
 IMG:/usr/share/icons/hicolor/48x48/apps/steam.png	Steam	steam
 IMG:/usr/share/icons/hicolor/48x48/apps/herioc.png	Heroic	heroic
 IMG:/usr/share/icons/hicolor/48x48/apps/strawberry.png	Music (strawberry)	strawberry
