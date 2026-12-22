@@ -3,6 +3,7 @@ import shutil
 import socket
 import shlex
 import subprocess
+import tempfile
 import time
 import types
 from typing import List  # noqa: F401
@@ -304,6 +305,153 @@ def rotate_screens(qtile):
   screen1.set_group(group0)
 
 
+# ----------------- Floating fzf Window Switcher ------------------------------
+
+WINDOW_SWITCHER_CLASS = 'qtile-window-switcher'
+_window_switcher_state = None
+
+
+def _is_window_switcher(window):
+  return (hasattr(window, 'match')
+          and window.match(Match(wm_class=WINDOW_SWITCHER_CLASS)))
+
+
+def _cleanup_window_switcher_dir(tmpdir):
+  if tmpdir:
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def open_window_switcher(qtile):
+  """Open a centered floating kitty + fzf window to jump to any window."""
+  global _window_switcher_state
+
+  # Toggle off if the switcher is already open.
+  for window in list(qtile.windows_map.values()):
+    if _is_window_switcher(window):
+      window.kill()
+      return
+
+  if _window_switcher_state is not None:
+    _cleanup_window_switcher_dir(_window_switcher_state['tmpdir'])
+    _window_switcher_state = None
+
+  entries = []
+  for group in qtile.groups:
+    for window in group.windows:
+      if _is_window_switcher(window):
+        continue
+      title = ' '.join((window.name or '').split()) or '(untitled)'
+      entries.append(f'{window.wid}\t[{group.name:<2}]\t{title}')
+
+  if not entries:
+    return
+
+  tmpdir = tempfile.mkdtemp(prefix='qtile-win-switch-')
+  entries_path = os.path.join(tmpdir, 'entries')
+  result_path = os.path.join(tmpdir, 'result')
+  with open(entries_path, 'w', encoding='utf-8') as f:
+    f.write('\n'.join(entries) + '\n')
+
+  _window_switcher_state = {
+      'tmpdir': tmpdir,
+      'result_path': result_path,
+      'screen_idx': qtile.current_screen.index,
+  }
+
+  fzf_bin = shutil.which('fzf') or '/usr/bin/fzf'
+  fzf_cmd = (
+      f'{shlex.quote(fzf_bin)} '
+      '--delimiter="\\t" --with-nth=2.. --nth=2.. --tabstop=2 '
+      '--layout=reverse --prompt="Window > " --no-multi '
+      '< "$1" > "$2"'
+  )
+  qtile.spawn([
+      '/usr/bin/kitty',
+      '--single-instance',
+      '--class', WINDOW_SWITCHER_CLASS,
+      '--title', 'Window Switcher',
+      '-o', 'remember_window_size=no',
+      '-o', 'confirm_os_window_close=0',
+      'sh', '-c', fzf_cmd, '_', entries_path, result_path,
+  ])
+
+
+def _finish_window_switch(qtile, tmpdir, result_path, screen_idx):
+  selected = ''
+  try:
+    if os.path.exists(result_path):
+      with open(result_path, 'r', encoding='utf-8') as f:
+        selected = f.read().strip()
+  finally:
+    _cleanup_window_switcher_dir(tmpdir)
+
+  if not selected:
+    return
+
+  try:
+    wid = int(selected.split('\t', 1)[0])
+  except ValueError:
+    logger.warning(f'window switcher: unexpected selection {selected!r}')
+    return
+
+  target_window = qtile.windows_map.get(wid)
+  if not target_window or not target_window.group:
+    return
+
+  target_group = target_window.group
+  if 0 <= screen_idx < len(qtile.screens):
+    qtile.focus_screen(screen_idx, warp=False)
+    target_group.toscreen(screen=screen_idx, toggle=False)
+  else:
+    target_group.toscreen(toggle=False)
+
+  if getattr(target_window, 'minimized', False):
+    target_window.minimized = False
+  target_group.focus(target_window, warp=True)
+  if target_window.floating:
+    target_window.bring_to_front()
+
+
+@hook.subscribe.client_managed
+def _center_window_switcher(window):
+  if not _is_window_switcher(window):
+    return
+  window.floating = True
+  screen = window.group.screen if window.group else qtile.current_screen
+  if screen:
+    width = min(max(int(screen.width * 0.5), 600), max(screen.width - 40, 200))
+    height = min(max(int(screen.height * 0.45), 350), max(screen.height - 40, 200))
+    x = screen.x + (screen.width - width) // 2
+    y = screen.y + (screen.height - height) // 2
+    window.tweak_float(x=x, y=y, w=width, h=height)
+    window.bring_to_front()
+    if window.group:
+      window.group.focus(window, warp=True)
+
+
+@hook.subscribe.client_killed
+def _on_window_switcher_closed(window):
+  global _window_switcher_state
+  if not _is_window_switcher(window):
+    return
+  state = _window_switcher_state
+  _window_switcher_state = None
+  if state is None:
+    return
+  # Delay briefly so X11 unmap/enter events from closing kitty settle first.
+  qtile.call_later(
+      0.05,
+      _finish_window_switch,
+      qtile,
+      state['tmpdir'],
+      state['result_path'],
+      state['screen_idx'],
+  )
+
+
+# -----------------------------------------------------------------------------
+
+
 mouse = [
     # Drag windows around.
     Drag([mod], 'Button1', lazy.window.set_position_floating(),
@@ -403,6 +551,8 @@ keys.extend([
 
     # Open text prompt to open any program on the system
     Key([mod], 'grave', lazy.spawn('j4-dmenu-desktop')),
+    # Open floating fzf window switcher
+    Key([mod], 'space', lazy.function(open_window_switcher)),
 
     # --------------- Right Hand -------------------------------------------
 
@@ -1036,6 +1186,7 @@ floating_layout = layout.Floating(
         Match(title='branchdialog'),  # gitk
         Match(title='pinentry'),  # GPG key password entry
         Match(wm_class='ssh-askpass'),  # ssh-askpass
+        Match(wm_class=WINDOW_SWITCHER_CLASS),
     ],
     border_focus=colors['color11'],
 )
