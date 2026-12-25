@@ -9,6 +9,7 @@ import types
 from typing import List  # noqa: F401
 import json
 import xcffib.xfixes
+import xcffib.xproto
 
 from libqtile.command.base import expose_command
 from libqtile import bar, hook, layout, widget
@@ -24,6 +25,13 @@ try:
   core.EVENT_TO_HANDLER[xcffib.xfixes.SelectionNotifyEvent] = "handle_SelectionNotify"
 except AttributeError as e:
   pass
+
+# Workaround for qtile 0.37.1 + xcffib >= 1.11.0: xcffib removed Extension.__getattr__
+# and no longer provides UnmapWindowUnchecked (UnmapWindow already defaults to unchecked).
+if not hasattr(xcffib.xproto.xprotoExtension, "UnmapWindowUnchecked"):
+  xcffib.xproto.xprotoExtension.UnmapWindowUnchecked = (
+      xcffib.xproto.xprotoExtension.UnmapWindow
+  )
 
 # If using pipx to install qtile, use `pipx inject qtile psutil xlib` to make
 # sure these libraries are available.
