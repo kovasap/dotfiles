@@ -706,6 +706,76 @@ def custom_configure_layout(self, client, screen_rect):
 
 class CustomMonadTall(layout.MonadTall):
 
+  def __init__(self, **config):
+    super().__init__(**config)
+    self._manual_align_key = None
+
+  def clone(self, group):
+    c = super().clone(group)
+    c._manual_align_key = None
+    return c
+
+  def _default_align_for_screen(self, screen):
+    if screen is None or screen.qtile is None:
+      return self._left
+    all_screens = screen.qtile.screens
+    if len(all_screens) < 2:
+      return self._left
+    # Align the main pane towards the center between side-by-side monitors:
+    # right on a monitor with another monitor to its right, left otherwise.
+    if any(other.x >= screen.x + screen.width for other in all_screens):
+      return self._right
+    return self._left
+
+  def sync_align_for_screen(self, screen=None):
+    if screen is None:
+      screen = self.group.screen if self._group is not None else None
+    if screen is None or screen.qtile is None or not screen.qtile.screens:
+      return False
+    default_align = self._default_align_for_screen(screen)
+    key = (screen.index, screen.x, screen.y, default_align)
+    if self._manual_align_key == key:
+      return False
+    self._manual_align_key = None
+    if self.align != default_align:
+      self.align = default_align
+      return True
+    return False
+
+  def layout(self, windows, screen_rect):
+    self.sync_align_for_screen()
+    super().layout(windows, screen_rect)
+
+  def show(self, screen_rect):
+    self.sync_align_for_screen()
+    super().show(screen_rect)
+
+  @expose_command()
+  def flip(self):
+    """Flip the layout horizontally and remember the manual override for this screen."""
+    self.align = self._left if self.align == self._right else self._right
+    screen = self.group.screen if self._group is not None else None
+    if screen is not None and screen.qtile is not None and screen.qtile.screens:
+      default_align = self._default_align_for_screen(screen)
+      if self.align == default_align:
+        self._manual_align_key = None
+      else:
+        self._manual_align_key = (screen.index, screen.x, screen.y, default_align)
+    self.group.layout_all()
+    if self._group is not None:
+      update_flip_widgets(self.group.qtile)
+
+  @expose_command()
+  def reset(self, ratio=None, redraw=True):
+    """Reset layout, restoring default alignment for the current screen."""
+    self._manual_align_key = None
+    self.ratio = ratio or self.default_ratio
+    screen = self.group.screen if self._group is not None else None
+    self.align = self._default_align_for_screen(screen)
+    self.normalize(redraw)
+    if self._group is not None:
+      update_flip_widgets(self.group.qtile)
+
   @expose_command()
   def shuffle_down(self):
     """Shuffle the client down the stack, or all the way around if at the end"""
@@ -892,7 +962,7 @@ class GpuUsageGraph(_Graph):
     val = self._getvalues()
     self.push(val["GFXPercentLoad"])
 
-# ----------------- Flip Widget ---------------------------------
+# ----------------- Flip Widget & Per-Screen Alignment -----------
 
 # Helper function to check MonadTall's flipped orientation state
 def get_flip_state(layout):
@@ -902,19 +972,62 @@ def get_flip_state(layout):
     return "il" if layout.align == 1 else "li"
   return layout.name
 
+def update_flip_widgets(qt=None):
+  qt = qt or qtile
+  if qt is None:
+    return
+  for screen in qt.screens:
+    if not screen.group or not screen.top:
+      continue
+    state = get_flip_state(screen.group.layout)
+    for w in screen.top.widgets:
+      if getattr(w, "name", None) == "monadtall_flip_state":
+        w.update(state)
+
+def sync_all_screen_alignments(qt=None):
+  qt = qt or qtile
+  if qt is None or not qt.screens:
+    return
+  for screen in qt.screens:
+    if not screen.group:
+      continue
+    changed = False
+    for grp_layout in screen.group.layouts:
+      if isinstance(grp_layout, CustomMonadTall):
+        if grp_layout.sync_align_for_screen(screen):
+          changed = True
+    if changed and isinstance(screen.group.layout, CustomMonadTall):
+      screen.group.layout_all()
+  update_flip_widgets(qt)
+
+# Sync per-screen alignment and flip widgets on startup / screen changes / group changes
+@hook.subscribe.startup
+def _sync_alignment_on_startup():
+  sync_all_screen_alignments(qtile)
+
+@hook.subscribe.startup_complete
+def _sync_alignment_on_startup_complete():
+  sync_all_screen_alignments(qtile)
+
+@hook.subscribe.screens_reconfigured
+def _sync_alignment_on_screens_reconfigured():
+  sync_all_screen_alignments(qtile)
+
+@hook.subscribe.setgroup
+def _update_flip_on_setgroup():
+  update_flip_widgets(qtile)
+
 # Update the text on layout changes or focus shifts
 @hook.subscribe.layout_change
-def _(layout, group):
-  tb = qtile.widgets_map.get("monadtall_flip_state")
-  if tb:
-    tb.update(get_flip_state(layout))
+def _update_flip_on_layout_change(layout, group):
+  if isinstance(layout, CustomMonadTall):
+    layout.sync_align_for_screen(group.screen)
+  update_flip_widgets(qtile)
 
 # Hook into client focus/layout tweaks to keep state immediately in sync after click
 @hook.subscribe.client_focus
-def _(client):
-  tb = qtile.widgets_map.get("monadtall_flip_state")
-  if tb and qtile.current_layout:
-    tb.update(get_flip_state(qtile.current_layout))
+def _update_flip_on_client_focus(client):
+  update_flip_widgets(qtile)
 
 # ----------------------------------------------------------------
 
