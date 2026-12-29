@@ -44,6 +44,41 @@ function jjp {
     jj commit -m "$1"
     jj git push
 }
+function jjc {
+    jj git clone "$@" || return $?
+    local -a pos=()
+    local i=1
+    while (( i <= $# )); do
+        case "${@[$i]}" in
+            --)
+                pos+=("${@[$((i+1)),-1]}")
+                break
+                ;;
+            --remote|--depth|-b|--branch|-t|--tag|--object-hash|-R|--repository|--at-operation|--at-op|--color|--config|--config-file)
+                (( i += 2 ))
+                continue
+                ;;
+            -*)
+                (( i++ ))
+                continue
+                ;;
+            *)
+                pos+=("${@[$i]}")
+                (( i++ ))
+                ;;
+        esac
+    done
+    local dir
+    if (( ${#pos} >= 2 )); then
+        dir="${pos[2]}"
+    elif (( ${#pos} == 1 )); then
+        dir="${pos[1]}"
+        while [[ "$dir" == */ ]]; do dir="${dir%/}"; done
+        dir="${dir##*[/:]}"
+        dir="${dir%.git}"
+    fi
+    [[ -n "$dir" && -d "$dir" ]] && cd "$dir"
+}
 alias jjf='jj git fetch; jj new "trunk()"'
 
 # ------------------------- Completion -------------------------------

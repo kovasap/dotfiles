@@ -17,3 +17,4 @@ x-scheme-handler/http=google-chrome.desktop;
 application/vnd.microsoft.portable-executable=wine.desktop;
 video/x-matroska=mpv.desktop;
 image/png=feh.desktop;
+video/mp4=mpv.desktop;
